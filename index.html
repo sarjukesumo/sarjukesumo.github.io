@@ -301,6 +301,16 @@
     .hero-card-top { gap: 18px; }
     .hero-photo { flex-shrink: 0; width: 96px; height: 96px; border-radius: 50%; object-fit: cover; border: 2px solid var(--lime); box-shadow: 0 0 0 6px rgba(211,239,121,.1); background: var(--dark-soft); }
     .print-only { display: none; }
+    #bg-scene { position: fixed; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; transition: opacity .9s ease; }
+    #bg-scene.on { opacity: 1; }
+    @media (max-width: 800px) { #bg-scene.on { opacity: .55; } }
+    main, footer { position: relative; z-index: 1; }
+    .portfolio { background: rgba(234, 240, 229, .8); }
+    .nav-links a:not(.nav-contact) { position: relative; }
+    .nav-links a:not(.nav-contact)::after { content: ""; position: absolute; left: 0; right: 0; bottom: -6px; height: 2px; border-radius: 2px; background: var(--lime); transform: scaleX(0); transition: transform .3s ease; }
+    .nav-links a.active { color: var(--lime); }
+    .nav-links a.active::after { transform: scaleX(1); }
+    @media (prefers-reduced-motion: reduce) { #bg-scene { display: none; } }
     @media (max-width: 600px) {
       .brand { order: 0; }
       .lang-toggle { order: 1; margin-left: auto; }
@@ -312,7 +322,7 @@
       @page { size: A4; margin: 12mm 13mm; }
       html { scroll-padding-top: 0; }
       body { background: #fff; color: #111; font-size: 10pt; line-height: 1.45; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-      .progress, .site-header, #hero-scene, .scroll-cue, .hero-actions, .filters, .portfolio-note, .project-more, .detail-modal, .contact-actions, footer, .training-details summary, .profile-link, .info-card::after { display: none !important; }
+      .progress, .site-header, #hero-scene, #bg-scene, .scroll-cue, .hero-actions, .filters, .portfolio-note, .project-more, .detail-modal, .contact-actions, footer, .training-details summary, .profile-link, .info-card::after { display: none !important; }
       .print-only { display: block; margin-top: 6px !important; color: #111 !important; font-weight: 600; }
       [data-parallax], .reveal, .project, .about-card { translate: none !important; transform: none !important; opacity: 1 !important; }
       *, *::before, *::after { animation: none !important; transition: none !important; box-shadow: none !important; }
@@ -354,6 +364,7 @@
 </head>
 <body>
   <div class="progress" aria-hidden="true"></div>
+  <canvas id="bg-scene" aria-hidden="true"></canvas>
   <header class="site-header">
     <div class="wrap nav">
       <a class="brand" href="#home" aria-label="Saiful Romadlon, home"><span class="brand-mark">SR.</span> Saiful Romadlon</a>
@@ -962,6 +973,160 @@
       canvas.classList.add('ready');
     }
     startHeroScene();
+
+    const navSectionLinks = [...document.querySelectorAll('.nav-links a[href^="#"]:not(.nav-contact)')];
+    const trackedSections = [...document.querySelectorAll('main > section[id]')];
+    const sceneEvents = { section: 'home', burst: 0 };
+    if ('IntersectionObserver' in window) {
+      const sectionObserver = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          sceneEvents.section = entry.target.id;
+          navSectionLinks.forEach((link) => link.classList.toggle('active', link.getAttribute('href') === `#${entry.target.id}`));
+        });
+      }, { rootMargin: '-45% 0px -50% 0px' });
+      trackedSections.forEach((section) => sectionObserver.observe(section));
+      sectionObserver.observe(hero);
+    }
+    document.querySelectorAll('a[href^="#"]').forEach((link) => {
+      link.addEventListener('click', () => { sceneEvents.burst = 1; });
+    });
+
+    function startSectionScene() {
+      const canvas = document.querySelector('#bg-scene');
+      if (reducedMotion || !window.THREE || !canvas) return;
+      const connection = navigator.connection || {};
+      const cores = navigator.hardwareConcurrency || 8;
+      const memory = navigator.deviceMemory || 8;
+      if (connection.saveData || cores <= 2 || memory <= 2) return;
+      const lowPower = cores <= 4 || memory <= 4 || window.innerWidth < 800;
+
+      let renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false, powerPreference: 'low-power' });
+      } catch (error) {
+        return;
+      }
+
+      const count = lowPower ? 700 : 1400;
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+      camera.position.set(0, 0, 12);
+
+      const shapes = {
+        about(i) {
+          const y = 1 - (i / (count - 1)) * 2;
+          const r = Math.sqrt(1 - y * y);
+          const a = i * 2.399963;
+          return [Math.cos(a) * r * 3, y * 3, Math.sin(a) * r * 3];
+        },
+        portfolio(i) {
+          const t = (i / count) * Math.PI * 2;
+          const tube = (i * 0.618) % 1 * Math.PI * 2;
+          const r = 2 + Math.cos(3 * t) * 0.9;
+          const cx = r * Math.cos(2 * t);
+          const cy = r * Math.sin(2 * t);
+          const cz = Math.sin(3 * t) * 1.2;
+          return [cx + Math.cos(tube) * 0.35, cy + Math.sin(tube) * 0.35, cz + Math.cos(tube) * 0.35];
+        },
+        experience(i) {
+          const strand = i % 2;
+          const t = (i / count) * Math.PI * 10;
+          const y = (i / count) * 8 - 4;
+          const a = t + strand * Math.PI;
+          return [Math.cos(a) * 1.7, y, Math.sin(a) * 1.7];
+        },
+        education(i) {
+          const n = Math.ceil(Math.cbrt(count));
+          const x = i % n;
+          const y = Math.floor(i / n) % n;
+          const z = Math.floor(i / (n * n));
+          const s = 5 / (n - 1);
+          return [x * s - 2.5, y * s - 2.5, z * s - 2.5];
+        },
+        contact(i) {
+          const arm = i % 3;
+          const d = Math.pow(i / count, 0.6) * 4;
+          const a = d * 1.6 + (arm / 3) * Math.PI * 2;
+          return [Math.cos(a) * d, ((i * 7919) % 100 / 100 - 0.5) * 0.4, Math.sin(a) * d];
+        }
+      };
+      const targets = {};
+      Object.keys(shapes).forEach((key) => {
+        const arr = new Float32Array(count * 3);
+        for (let i = 0; i < count; i += 1) arr.set(shapes[key](i), i * 3);
+        targets[key] = arr;
+      });
+
+      const positions = new Float32Array(count * 3);
+      const scatter = new Float32Array(count * 3);
+      for (let i = 0; i < count * 3; i += 1) {
+        positions[i] = (Math.random() - 0.5) * 20;
+        scatter[i] = Math.random() - 0.5;
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const material = new THREE.PointsMaterial({ color: 0x2f6b4f, size: lowPower ? 0.08 : 0.065, transparent: true, opacity: 0.6, depthWrite: false });
+      const points = new THREE.Points(geometry, material);
+      const group = new THREE.Group();
+      group.add(points);
+      const halo = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(4.2, 1),
+        new THREE.MeshBasicMaterial({ color: 0x2f6b4f, wireframe: true, transparent: true, opacity: 0.08 })
+      );
+      group.add(halo);
+      scene.add(group);
+
+      let anchorX = 0;
+      function resize() {
+        const width = window.innerWidth;
+        const height = window.innerHeight;
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, lowPower ? 1 : 1.5));
+        renderer.setSize(width, height, false);
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+        anchorX = width < 800 ? 0 : Math.min(camera.aspect * 2.6, 5.5);
+        group.scale.setScalar(width < 800 ? 0.8 : 1);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      const clock = new THREE.Clock();
+      let spin = 0;
+      let lastSection = '';
+      function render() {
+        requestAnimationFrame(render);
+        const section = sceneEvents.section;
+        const active = section !== 'home' && targets[section];
+        canvas.classList.toggle('on', Boolean(active));
+        if (!active || document.hidden) return;
+        if (section !== lastSection) {
+          if (lastSection) spin += Math.PI * 0.75;
+          lastSection = section;
+        }
+
+        const time = clock.getElapsedTime();
+        const target = targets[section];
+        const burst = sceneEvents.burst;
+        const pos = geometry.attributes.position.array;
+        for (let i = 0; i < pos.length; i += 1) {
+          const goal = target[i] + scatter[i] * burst * 9;
+          pos[i] += (goal - pos[i]) * 0.045;
+        }
+        geometry.attributes.position.needsUpdate = true;
+        sceneEvents.burst *= 0.93;
+
+
+        group.rotation.y += ((time * 0.12 + window.scrollY * 0.0012 + spin) - group.rotation.y) * 0.05;
+        group.rotation.x += ((0.35 + pointer.y * 0.3) - group.rotation.x) * 0.05;
+        halo.rotation.set(time * 0.05, -time * 0.08, 0);
+        group.position.x += ((anchorX + pointer.x * 0.8) - group.position.x) * 0.05;
+        camera.position.z = 12 + burst * 3;
+        renderer.render(scene, camera);
+      }
+      render();
+    }
+    startSectionScene();
   </script>
 </body>
 </html>
